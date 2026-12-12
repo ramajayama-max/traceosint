@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: traceosint
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_PATH
+        value: /tmp/traceosint.db
