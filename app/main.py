@@ -60,7 +60,7 @@ async def rate_limit(request:Request,call_next):
 @app.middleware("http")
 async def basic_auth(request:Request,call_next):
     user=os.getenv("APP_USERNAME",""); password=os.getenv("APP_PASSWORD","")
-    if user and password and request.url.path!="/health":
+    if user and password and request.url.path!="/health" and not (request.method=="HEAD" and request.url.path=="/"):
         try:
             scheme,token=request.headers.get("authorization","").split(" ",1)
             supplied=base64.b64decode(token,validate=True).decode().split(":",1)
@@ -162,6 +162,8 @@ async def run_email(cid,email):
     domain=domain_name(email.rsplit("@",1)[1])
     return [save(cid,"email",email,f"Syntax valid; domain component: {domain}. Mailbox existence and ownership are not verified.","Local format validation",confidence="observed",raw={"domain":domain,"mailbox_verified":False})]
 
+@app.head("/")
+async def health_head(): return Response(status_code=200)
 @app.get("/",response_class=HTMLResponse)
 async def home(request:Request): return templates.TemplateResponse(request=request,name="index.html",context={"version":VERSION})
 @app.get("/health")
