@@ -74,6 +74,8 @@ def _command(engine: str, executable: str, username: str, output_dir: Path) -> l
         return [executable, username, "--output", str(output_dir / "sherlock.txt"),
                 "--print-found", "--timeout", "12", "--no-color"]
     if engine == "blackbird":
+        if executable.endswith(".py"):
+            return [sys.executable, executable, "-u", username]
         return [executable, "-u", username]
     if engine == "social_analyzer":
         return [executable, "--cli", "--username", username, "--output", "json",
@@ -140,9 +142,16 @@ async def _run_process(engine: str, username: str) -> dict:
             if engine == "maigret":
                 for file in outdir.glob("*.json"):
                     try:
-                        data = json.loads(file.read_text(encoding="utf-8"))
-                        _extract_urls(data, candidates)
-                    except (OSError, json.JSONDecodeError):
+                        raw = file.read_text(encoding="utf-8")
+                        try:
+                            _extract_urls(json.loads(raw), candidates)
+                        except json.JSONDecodeError:
+                            for line in raw.splitlines():
+                                try:
+                                    _extract_urls(json.loads(line), candidates)
+                                except json.JSONDecodeError:
+                                    continue
+                    except OSError:
                         continue
             elif engine == "sherlock":
                 report = outdir / "sherlock.txt"
