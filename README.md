@@ -8,7 +8,8 @@ Evidence-first, open-source OSINT investigation workspace. Create cases, run low
 - Case creation and management
 - Passive DNS lookups (A/AAAA, MX, NS, TXT)
 - Public RDAP domain and IP registration lookups
-- Low-volume public profile URL checks (GitHub, GitLab, Reddit)
+- Low-volume public profile URL checks across supported public platforms
+- Phase 1 social recognition adapters for Maigret, Sherlock, Blackbird, Social Analyzer and native checks
 - Email syntax validation only; no account enumeration
 - Evidence ledger with source, timestamp, confidence and SHA-256 digest
 - JSON case export and evidence entity graph
@@ -23,6 +24,12 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 Open http://127.0.0.1:8000. Health: /health.
+
+## Phase 1 social recognition
+
+See [docs/SOCIAL_RECOGNITION.md](docs/SOCIAL_RECOGNITION.md) for architecture, isolated engine installation, executable configuration and API usage. The engines are optional and run sequentially to limit memory pressure. The web image does not install heavyweight OSINT scanners. Run `bash scripts/install-social-tools.sh` on a dedicated Linux worker for the pipx-managed engines; install Blackbird separately as documented.
+
+Engine availability: `GET /api/social-recognition/tools`. Run recognition from a case with `POST /api/cases/{case_id}/social-search`.
 
 ## Docker
 ```bash

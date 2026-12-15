@@ -214,5 +214,63 @@ async def graph(cid):
     return {"nodes":list(nodes.values()),"edges":[],"note":"No relationship is inferred from shared identifiers alone."}
 @app.get("/api/catalog")
 async def catalog():
-    tools=[("Maigret","username","MIT","https://github.com/soxoj/maigret"),("Sherlock","username","MIT","https://github.com/sherlock-project/sherlock"),("Amass","domain","Apache-2.0","https://github.com/owasp-amass/amass"),("Subfinder","domain","MIT","https://github.com/projectdiscovery/subfinder"),("DNSrecon","domain","GPL-2.0","https://github.com/darkoperator/dnsrecon"),("ExifTool","file","GPL/Artistic","https://exiftool.org/"),("YARA","file","BSD-3-Clause","https://github.com/VirusTotal/yara"),("oletools","file","BSD","https://github.com/decalage2/oletools"),("MISP","threat intelligence","AGPL-3.0","https://github.com/MISP/MISP"),("ArchiveBox","evidence","AGPL-3.0","https://github.com/ArchiveBox/ArchiveBox")]
-    return {"free_local":[{"name":n,"category":c,"license":l,"api_key_required":False,"url":u,"mode":"local/self-hosted candidate; not bundled in this MVP"} for n,c,l,u in tools],"free_public_sources":[{"name":"System DNS","api_key_required":False},{"name":"Public RDAP","api_key_required":False},{"name":"Public profile URL checks","api_key_required":False}],"optional_providers":[{"name":"OpenRouter","env":"OPENROUTER_API_KEY","url":"https://openrouter.ai/","purpose":"Optional AI; quotas/pricing vary"},{"name":"Google Gemini","env":"GEMINI_API_KEY","url":"https://ai.google.dev/","purpose":"Optional AI; free quotas vary"},{"name":"Tavily","env":"TAVILY_API_KEY","url":"https://tavily.com/","purpose":"Optional search; free quota varies"}]}
+    tools=[("Maigret","username","MIT","https://github.com/soxoj/maigret"),("Sherlock","username","MIT","https://github.com/sherlock-project/sherlock"),("Blackbird","username","Upstream licence","https://github.com/p1ngul1n0/blackbird"),("Social Analyzer","username","AGPL-3.0","https://github.com/qeeqbox/social-analyzer"),("Amass","domain","Apache-2.0","https://github.com/owasp-amass/amass"),("Subfinder","domain","MIT","https://github.com/projectdiscovery/subfinder"),("DNSrecon","domain","GPL-2.0","https://github.com/darkoperator/dnsrecon"),("ExifTool","file","GPL/Artistic","https://exiftool.org/"),("YARA","file","BSD-3-Clause","https://github.com/VirusTotal/yara"),("oletools","file","BSD","https://github.com/decalage2/oletools"),("MISP","threat intelligence","AGPL-3.0","https://github.com/MISP/MISP"),("ArchiveBox","evidence","AGPL-3.0","https://github.com/ArchiveBox/ArchiveBox")]
+    return {"free_local":[{"name":n,"category":c,"license":l,"api_key_required":False,"url":u,"mode":"local/self-hosted candidate; not bundled in this MVP"} for n,c,l,u in tools],"social_recognition_engines":engine_catalog(),"free_public_sources":[{"name":"System DNS","api_key_required":False},{"name":"Public RDAP","api_key_required":False},{"name":"Public profile URL checks","api_key_required":False}],"optional_providers":[{"name":"OpenRouter","env":"OPENROUTER_API_KEY","url":"https://openrouter.ai/","purpose":"Optional AI; quotas/pricing vary"},{"name":"Google Gemini","env":"GEMINI_API_KEY","url":"https://ai.google.dev/","purpose":"Optional AI; free quotas vary"},{"name":"Tavily","env":"TAVILY_API_KEY","url":"https://tavily.com/","purpose":"Optional search; free quota varies"}]}
+
+
+# Phase 1: social username recognition. Third-party engines are optional executables.
+from app.social_recognition import engine_catalog, run_recognition
+
+class SocialSearchIn(BaseModel):
+    username: str = Field(min_length=2, max_length=30)
+    engines: list[str] | None = None
+
+    @field_validator("username")
+    @classmethod
+    def valid_username(cls, value):
+        value = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{2,30}", value):
+            raise ValueError("Username must be 2–30 letters, numbers, dot, underscore or hyphen.")
+        return value
+
+    @field_validator("engines")
+    @classmethod
+    def valid_engines(cls, value):
+        if value is not None and (not value or len(value) > 5 or len(set(value)) != len(value)):
+            raise ValueError("Select one or more unique recognition engines.")
+        return value
+
+@app.get("/api/social-recognition/tools")
+async def social_recognition_tools():
+    return {"engines": engine_catalog(),
+            "execution": "Third-party engines run sequentially to limit memory use.",
+            "notice": "Findings are leads, not proof of identity."}
+
+@app.post("/api/cases/{cid}/social-search")
+async def social_search(cid: str, payload: SocialSearchIn):
+    with db() as c:
+        if not c.execute("SELECT id FROM cases WHERE id=?", (cid,)).fetchone():
+            raise HTTPException(404, "Case not found")
+    try:
+        result = await run_recognition(payload.username, payload.engines)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    stored = []
+    for item in result["findings"]:
+        engine = item.get("engine", "unknown")
+        platform = item.get("platform", "public profile")
+        url = item.get("url", "")
+        stored.append(save(
+            cid, "username", payload.username,
+            f"Candidate public profile on {platform}, reported by {engine}. "
+            "This is not identity confirmation.",
+            f"Social recognition · {engine}", url, "lead",
+            {"engine": engine, "platform": platform, "status": item.get("status"),
+             "http_status": item.get("http_status"), "note": item.get("note")}
+        ))
+    now = stamp()
+    with db() as c:
+        c.execute("UPDATE cases SET updated_at=? WHERE id=?", (now, cid))
+        c.execute("INSERT INTO audit_log(case_id,action,details,created_at) VALUES(?,?,?,?)",
+                  (cid, "social_recognition", f"{payload.username}; {len(result['engines'])} engines; {len(stored)} leads", now))
+    return {**result, "stored_count": len(stored), "evidence": stored}
