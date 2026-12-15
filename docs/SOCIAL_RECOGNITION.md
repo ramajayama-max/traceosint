@@ -26,14 +26,15 @@ pipx install sherlock-project
 pipx install social-analyzer
 ```
 
-Blackbird's upstream packaging and CLI can change. Follow its current README and set `TRACE_BLACKBIRD_BIN` to the installed executable or wrapper path. Do not assume a third-party fork is interchangeable with the upstream project.
+Blackbird's upstream packaging and CLI can change. Follow its current README and set `TRACE_BLACKBIRD_BIN` to the installed executable or `blackbird.py` script. If using an isolated virtual environment, also set `TRACE_BLACKBIRD_PYTHON` to that environment's Python interpreter. Do not assume a third-party fork is interchangeable with the upstream project.
 
 Set optional executable overrides when needed:
 
 ```bash
 TRACE_MAIGRET_BIN=/home/trace/.local/bin/maigret
 TRACE_SHERLOCK_BIN=/home/trace/.local/bin/sherlock
-TRACE_BLACKBIRD_BIN=/opt/trace-tools/blackbird/blackbird
+TRACE_BLACKBIRD_BIN=/opt/trace-tools/blackbird/blackbird.py
+TRACE_BLACKBIRD_PYTHON=/opt/trace-tools/blackbird/venv/bin/python
 TRACE_SOCIAL_ANALYZER_BIN=/home/trace/.local/bin/social-analyzer
 TRACE_SOCIAL_ENGINE_TIMEOUT=180
 ```
