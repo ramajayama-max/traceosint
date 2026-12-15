@@ -29,3 +29,9 @@ def test_catalog_has_five_recognition_options():
 async def test_invalid_engine_is_rejected():
     with pytest.raises(ValueError):
         await run_recognition("alice", ["unknown"])
+
+def test_maigret_ndjson_urls_are_extractable():
+    from app.social_recognition import _extract_urls
+    rows = []
+    _extract_urls({"url_user": "https://example.org/alice"}, rows)
+    assert rows == ["https://example.org/alice"]
