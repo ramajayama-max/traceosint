@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -49,7 +50,7 @@ def engine_path(engine: str) -> str | None:
     spec = ENGINE_SPECS[engine]
     configured = os.getenv(spec["env"], "").strip()
     if configured:
-        return configured if Path(configured).is_file() else shutil.which(configured)
+        return str(Path(configured).expanduser()) if Path(configured).expanduser().is_file() else shutil.which(configured)
     return shutil.which(spec["default"])
 
 def engine_catalog() -> list[dict]:
