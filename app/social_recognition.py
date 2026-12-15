@@ -76,7 +76,8 @@ def _command(engine: str, executable: str, username: str, output_dir: Path) -> l
                 "--print-found", "--timeout", "12", "--no-color"]
     if engine == "blackbird":
         if executable.endswith(".py"):
-            return [sys.executable, executable, "-u", username]
+            interpreter = os.getenv("TRACE_BLACKBIRD_PYTHON", sys.executable)
+            return [interpreter, executable, "-u", username]
         return [executable, "-u", username]
     if engine == "social_analyzer":
         return [executable, "--cli", "--username", username, "--output", "json",
