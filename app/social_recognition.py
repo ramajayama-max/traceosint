@@ -6,6 +6,7 @@ with bounded runtime/output, and their findings are always stored as leads.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import re
@@ -108,6 +109,14 @@ def _normalize_urls(candidates: list[str], username: str, engine: str) -> list[d
                 continue
             if not re.fullmatch(r"[a-z0-9.-]+", host):
                 continue
+            try:
+                address = ipaddress.ip_address(host)
+                if not address.is_global:
+                    continue
+            except ValueError:
+                pass
+            if parsed.username or parsed.password:
+                continue
             seen.add(host)
             findings.append({"platform": host, "url": candidate, "username": username,
                              "engine": engine, "status": "candidate",
@@ -126,18 +135,35 @@ async def _run_process(engine: str, username: str) -> dict:
         outdir = Path(tmp)
         cmd = _command(engine, executable, username, outdir)
         try:
+            safe_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR") if key in os.environ}
+            safe_env.update({"NO_COLOR": "1", "TERM": "dumb"})
             proc = await asyncio.create_subprocess_exec(
                 *cmd, cwd=str(outdir), stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"})
+                stderr=asyncio.subprocess.STDOUT, env=safe_env)
+            async def read_limited():
+                chunks, total, exceeded = [], 0, False
+                while True:
+                    chunk = await proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    remaining = MAX_OUTPUT - total
+                    if remaining > 0:
+                        chunks.append(chunk[:remaining])
+                        total += min(len(chunk), remaining)
+                    if len(chunk) > remaining:
+                        exceeded = True
+                        proc.kill()
+                        break
+                await proc.wait()
+                return b"".join(chunks), exceeded
             try:
-                stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=ENGINE_TIMEOUT)
+                stdout, output_limited = await asyncio.wait_for(read_limited(), timeout=ENGINE_TIMEOUT)
             except asyncio.TimeoutError:
                 proc.kill()
-                await proc.communicate()
+                await proc.wait()
                 return {"engine": engine, "status": "timeout", "count": 0,
                         "message": f"Engine exceeded {ENGINE_TIMEOUT}s limit."}
-            text = stdout[:MAX_OUTPUT].decode("utf-8", errors="replace")
+            text = stdout.decode("utf-8", errors="replace")
             candidates: list[str] = []
             if engine == "maigret":
                 for file in outdir.glob("*.json"):
@@ -167,7 +193,7 @@ async def _run_process(engine: str, username: str) -> dict:
             else:
                 candidates.extend(URL_RE.findall(text))
             findings = _normalize_urls(candidates, username, engine)
-            status = "completed" if proc.returncode == 0 else ("partial" if findings else "error")
+            status = "output_limited" if output_limited else "completed" if proc.returncode == 0 else ("partial" if findings else "error")
             return {"engine": engine, "status": status, "count": len(findings),
                     "message": "Results are candidates, not identity confirmation.",
                     "findings": findings, "exit_code": proc.returncode,
